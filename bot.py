@@ -1,35 +1,52 @@
-from telegram import Update, ParseMode
-from telegram.ext import CommandHandler, CallbackContext
+import logging
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import Updater, CommandHandler, CallbackQueryHandler, MessageHandler, Filters, CallbackContext
 
-def mystats(update: Update, context: CallbackContext) -> None:
-    user_id = update.effective_user.id
-    # Получить данные пользователя из базы данных
-    today_messages = 0  # Получить сегодня
-    today_links = 0     # Получить переходы по ссылке сегодня
-    total_messages = 885 # Примерные данные
-    total_links = 730    # Примерные данные
-    popularity = 2       # Примерные данные
+# Включите логирование
+logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+logger = logging.getLogger(__name__)
 
-    response_text = (f"📊 Статистика профиля\n\n"
-                     f"📅 Сегодня:\n"
-                     f"💬 Сообщений: {today_messages}\n"
-                     f"👀 Переходов по ссылке: {today_links}\n"
-                     f"🏆 Популярность: {today_messages}/{10}\n\n"
-                     f"⏳ За всё время:\n"
-                     f"💬 Сообщений: {total_messages}\n"
-                     f"👀 Переходов по ссылке: {total_links}\n"
-                     f"🏆 Популярность: {popularity}/10\n\n"
-                     f"Чтобы поднять уровень популярности, "
-                     f"распространяйте свою персональную ссылку:\n"
-                     f"👉 t.me/your_bot?start={user_id}")
-                     
-    update.message.reply_text(response_text, parse_mode=ParseMode.MARKDOWN)
+# Хранилище для статистики
+user_data = {}
 
-def main():
-    from telegram.ext import Updater
-    updater = Updater(9116577812:AAHkB46nyKirE5PwmJFpFKFq8nDsZxOmmyg)
+# Команда /start
+def start(update: Update, context: CallbackContext) -> None:
+    keyboard = [
+        [InlineKeyboardButton("Статистика", callback_data='stats')],
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    update.message.reply_text('Добро пожаловать! Вы можете отправлять анонимные сообщения.', reply_markup=reply_markup)
+
+# Команда отправки сообщения
+def send_anonymous_message(update: Update, context: CallbackContext) -> None:
+    if context.args:
+        receiver_id = context.args[0]
+        message = ' '.join(context.args[1:])
+        context.bot.send_message(chat_id=receiver_id, text=f"Сообщение от анонимного пользователя: {message}")
+        user_data[update.message.from_user.id] = user_data.get(update.message.from_user.id, 0) + 1
+        update.message.reply_text(f"Ваше сообщение отправлено пользователю {receiver_id}.")
+    else:
+        update.message.reply_text('Пожалуйста, укажите ID пользователя и сообщение.')
+
+# Обработка нажатий кнопок
+def button(update: Update, context: CallbackContext) -> None:
+    query = update.callback_query
+    query.answer(9116577812:AAHkB46nyKirE5PwmJFpFKFq8nDsZxOmmyg)
+    
+    if query.data == 'stats':
+        count = user_data.get(query.from_user.id, 0)
+        query.edit_message_text(text=f"Вы отправили {count} сообщений.")
+
+def main() -> None:
+    # Вставьте сюда ваш токен Telegram
+    updater = Updater()
+
     dp = updater.dispatcher
-    dp.add_handler(CommandHandler("mystats", mystats))
+
+    dp.add_handler(CommandHandler("start", start))
+    dp.add_handler(MessageHandler(Filters.text & ~Filters.command, send_anonymous_message))
+    dp.add_handler(CallbackQueryHandler(button))
+
     updater.start_polling()
     updater.idle()
 
