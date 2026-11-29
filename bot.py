@@ -1,4 +1,3 @@
-```python
 from telegram import Update, ParseMode
 from telegram.ext import CommandHandler, CallbackContext
 
@@ -28,7 +27,7 @@ def mystats(update: Update, context: CallbackContext) -> None:
 
 def main():
     from telegram.ext import Updater
-    updater = Updater("9136202599:AAE02UVvdq3i2OntwpV9RuKi5MQkOMH6e8Q")
+    updater = Updater(9116577812:AAHkB46nyKirE5PwmJFpFKFq8nDsZxOmmyg)
     dp = updater.dispatcher
     dp.add_handler(CommandHandler("mystats", mystats))
     updater.start_polling()
@@ -36,4 +35,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-```
