@@ -3,6 +3,7 @@ import asyncio
 import sqlite3
 from datetime import datetime, timezone
 from urllib.parse import quote
+from html import escape
 from aiohttp import web
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import CommandStart, Command, CommandObject
@@ -49,10 +50,10 @@ async def init_db():
                         last_active_date TEXT
                     );
                 """)
-            print("✅ Успешно подключено к облачной базе данных Neon (PostgreSQL)!")
+            print("✅ Успешно подключено к Neon PostgreSQL!")
             return
         except Exception as e:
-            print(f"⚠️ Ошибка Neon: {e}. Переключаюсь на локальную базу.")
+            print(f"⚠️ Ошибка Neon: {e}. Переключаюсь на SQLite.")
 
     with sqlite3.connect(SQLITE_PATH) as conn:
         conn.execute("""
@@ -63,7 +64,7 @@ async def init_db():
                 last_active_date TEXT
             )
         """)
-    print("✅ Работаем с локальной базой данных.")
+    print("✅ Работаем с SQLite.")
 
 async def register_user(user_id: int, username: str, first_name: str):
     today = get_today_str()
@@ -149,9 +150,9 @@ async def get_all_users():
     if pg_pool:
         async with pg_pool.acquire() as conn:
             rows = await conn.fetch("SELECT user_id FROM anon_users")
-            return [r["user_id"] for r in rows]
+            return [row["user_id"] for row in rows]
     with sqlite3.connect(SQLITE_PATH) as conn:
-        return [r[0] for r in conn.execute("SELECT user_id FROM anon_users").fetchall()]
+        return [row[0] for row in conn.execute("SELECT user_id FROM anon_users").fetchall()]
 
 def calc_popularity(messages: int, clicks: int) -> int:
     score = messages * 2 + clicks
@@ -194,7 +195,7 @@ async def start_handler(message: types.Message, command: CommandObject, state: F
             if arg.isdigit():
                 target_id = int(arg)
                 if target_id == uid:
-                    await message.answer("🙃 <b>Вы не можете отправить сообщение самому себе!</b>", parse_mode="HTML")
+                    await message.answer("🙃 <b>Вы не можете отправить сообщение самому себе!</b>", reply_markup=main_keyboard(), parse_mode="HTML")
                 else:
                     await inc_click(target_id)
                     await state.update_data(target_id=target_id)
@@ -203,17 +204,21 @@ async def start_handler(message: types.Message, command: CommandObject, state: F
                     return
         link = f"t.me/{me.username}?start={uid}"
         text = f"<b>Начни получать анонимные\nсообщения прямо сейчас 🚀</b>\n\n<b>Твоя ссылка 👇</b>\n<blockquote>{link}</blockquote>\n\n<b>Размести эту ссылку ☝️ в описании\nпрофиля ✈️ / 🎵 / 📷, чтобы начать\nполучать анонимные сообщения 💬</b>"
-        await message.answer(text, reply_markup=share_inline_keyboard(me.username, uid), parse_mode="HTML")
+        await message.answer(text, reply_markup=main_keyboard(), parse_mode="HTML")
     except Exception as e:
         print(f"Ошибка в обработчике /start для {message.from_user.id}: {e}")
-        await message.answer("Не удалось запустить бота. Попробуйте ещё раз позже через /start.")
+        try:
+            await message.answer("Не удалось запустить бота. Попробуйте ещё раз позже через /start", reply_markup=main_keyboard())
+        except Exception as send_error:
+            print(f"Не удалось отправить сообщение об ошибке: {send_error}")
 
 @dp.message(F.text == "🔗 Моя ссылка")
 async def link_cmd(message: types.Message):
     me = await bot.get_me()
-    link = f"t.me/{me.username}?start={message.from_user.id}"
+    uid = message.from_user.id
+    link = f"t.me/{me.username}?start={uid}"
     text = f"<b>Твоя персональная ссылка 👇</b>\n\n<blockquote>{link}</blockquote>\n\n<b>Размести эту ссылку ☝️ в описании\nпрофиля ✈️ / 🎵 / 📷, чтобы начать\nполучать анонимные сообщения 💬</b>"
-    await message.answer(text, reply_markup=share_inline_keyboard(me.username, message.from_user.id), parse_mode="HTML")
+    await message.answer(text, reply_markup=share_inline_keyboard(me.username, uid), parse_mode="HTML")
 
 @dp.message(Command("mystats"))
 @dp.message(F.text == "📊 Статистика профиля")
@@ -222,7 +227,7 @@ async def stats_cmd(message: types.Message):
     uid = message.from_user.id
     tot_m, tod_m, tot_c, tod_c = await get_stats(uid)
     text = (f"📊 <b>Статистика профиля</b>\n\n🏹 <b>Сегодня:</b>\n<blockquote>💬 Сообщений: {tod_m}\n👀 Переходов по ссылке: {tod_c}\n👑 Популярность: {calc_popularity(tod_m, tod_c)}/10</blockquote>\n\n🏹 <b>За всё время:</b>\n<blockquote>💬 Сообщений: {tot_m}\n👀 Переходов по ссылке: {tot_c}\n👑 Популярность: {calc_popularity(tot_m, tot_c)}/10</blockquote>\n\nЧтобы поднять 👑 уровень популярности, распространяйте свою персональную ссылку:\n👉 <b>t.me/{me.username}?start={uid}</b>")
-    await message.answer(text, reply_markup=share_inline_keyboard(me.username, uid), parse_mode="HTML")
+    await message.answer(text, reply_markup=main_keyboard(), parse_mode="HTML")
 
 @dp.message(F.text == "ℹ️ Как это работает?")
 async def help_cmd(message: types.Message):
@@ -246,20 +251,21 @@ async def process_anon_message(message: types.Message, state: FSMContext):
     header = "📩 <b>Вам пришло новое АНОНИМНОЕ сообщение!</b>\n"
     try:
         if message.text:
-            await bot.send_message(target_id, header + f"«{message.text}»", reply_markup=reply_markup, parse_mode="HTML")
+            await bot.send_message(target_id, header + f"<blockquote>{escape(message.text)}</blockquote>", reply_markup=reply_markup, parse_mode="HTML")
         elif message.photo:
-            await bot.send_photo(target_id, message.photo[-1].file_id, caption=header + (f"«{message.caption}»" if message.caption else ""), reply_markup=reply_markup, parse_mode="HTML")
+            caption = header + (f"<blockquote>{escape(message.caption)}</blockquote>" if message.caption else "")
+            await bot.send_photo(target_id, message.photo[-1].file_id, caption=caption, reply_markup=reply_markup, parse_mode="HTML")
         elif message.voice:
-            await bot.send_message(target_id, header + "🎙 <i>(Голосовое сообщение)</i>", parse_mode="HTML")
+            await bot.send_message(target_id, header + "🎙 <i>(Голосовое сообщение)</i>", reply_markup=reply_markup, parse_mode="HTML")
             await bot.send_voice(target_id, message.voice.file_id, reply_markup=reply_markup)
         elif message.video_note:
-            await bot.send_message(target_id, header + "📹 <i>(Видеосообщение / Кружочек)</i>", parse_mode="HTML")
+            await bot.send_message(target_id, header + "📹 <i>(Видеосообщение / Кружочек)</i>", reply_markup=reply_markup, parse_mode="HTML")
             await bot.send_video_note(target_id, message.video_note.file_id, reply_markup=reply_markup)
         elif message.sticker:
-            await bot.send_message(target_id, header + "🎭 <i>(Стикер)</i>", parse_mode="HTML")
+            await bot.send_message(target_id, header + "🎭 <i>(Стикер)</i>", reply_markup=reply_markup, parse_mode="HTML")
             await bot.send_sticker(target_id, message.sticker.file_id, reply_markup=reply_markup)
         else:
-            await message.answer("❌ Этот тип сообщений не поддерживается.")
+            await message.answer("❌ Этот тип сообщений не поддерживается.", reply_markup=main_keyboard())
             return
         await inc_message(target_id)
         await message.answer("🚀 <b>Сообщение успешно доставлено!</b>\n\nВаша личность надёжно скрыта 🤫", reply_markup=main_keyboard(), parse_mode="HTML")
@@ -284,16 +290,18 @@ async def process_reply_message(message: types.Message, state: FSMContext):
     header = "📬 <b>Вам пришёл анонимный ответ:</b>\n"
     try:
         if message.text:
-            await bot.send_message(reply_to_id, header + f"«{message.text}»", reply_markup=reply_markup, parse_mode="HTML")
+            await bot.send_message(reply_to_id, header + f"<blockquote>{escape(message.text)}</blockquote>", reply_markup=reply_markup, parse_mode="HTML")
         elif message.photo:
-            await bot.send_photo(reply_to_id, message.photo[-1].file_id, caption=header + (f"«{message.caption}»" if message.caption else ""), reply_markup=reply_markup, parse_mode="HTML")
+            caption = header + (f"<blockquote>{escape(message.caption)}</blockquote>" if message.caption else "")
+            await bot.send_photo(reply_to_id, message.photo[-1].file_id, caption=caption, reply_markup=reply_markup, parse_mode="HTML")
         elif message.voice:
-            await bot.send_message(reply_to_id, header + "🎙 <i>(Голосовое сообщение)</i>", parse_mode="HTML")
+            await bot.send_message(reply_to_id, header + "🎙 <i>(Голосовое сообщение)</i>", reply_markup=reply_markup, parse_mode="HTML")
             await bot.send_voice(reply_to_id, message.voice.file_id, reply_markup=reply_markup)
         else:
-            await bot.send_message(reply_to_id, header + f"«{message.text or 'Ответ отправлен'}»", reply_markup=reply_markup, parse_mode="HTML")
+            await bot.send_message(reply_to_id, header + f"<blockquote>{escape(message.text or 'Ответ отправлен')}</blockquote>", reply_markup=reply_markup, parse_mode="HTML")
         await message.answer("✅ <b>Ваш анонимный ответ отправлен!</b>", reply_markup=main_keyboard(), parse_mode="HTML")
-    except Exception:
+    except Exception as e:
+        print(f"Ошибка отправки ответа: {e}")
         await message.answer("❌ Не удалось отправить ответ.", reply_markup=main_keyboard(), parse_mode="HTML")
 
 @dp.message(Command("admin"))
@@ -323,15 +331,16 @@ async def admin_broadcast_start(callback: types.CallbackQuery, state: FSMContext
         return
     await state.set_state(BroadcastState.waiting_for_content)
     cancel_btn = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отменить рассылку", callback_data="admin_cancel_broadcast")]])
-    await callback.message.answer("📢 <b>Режим рассылки</b>\n\nОтправьте сообщение, которое нужно разослать всем пользователям бота.\n\n<i>Поддерживается: текст с форматированием, фото с подписью или пересланное сообщение!</i>\nДля отмены нажмите кнопку ниже или отправьте /cancel", reply_markup=cancel_btn, parse_mode="HTML")
+    await callback.message.answer("📢 <b>Режим рассылки</b>\n\nОтправьте сообщение для рассылки всем пользователям. Для отмены нажмите кнопку ниже или отправьте /cancel", reply_markup=cancel_btn, parse_mode="HTML")
     await callback.answer()
 
 @dp.callback_query(F.data == "admin_cancel_broadcast")
 async def admin_cancel_cb(callback: types.CallbackQuery, state: FSMContext):
     if callback.from_user.id == ADMIN_ID:
         await state.clear()
-        await callback.message.delete()
-        await callback.message.answer("❌ Рассылка отменена.")
+        if callback.message:
+            await callback.message.delete()
+            await callback.message.answer("❌ Рассылка отменена.")
         await callback.answer()
 
 @dp.message(Command("cancel"), BroadcastState.waiting_for_content)
@@ -347,8 +356,7 @@ async def admin_broadcast_process(message: types.Message, state: FSMContext):
         return
     await state.clear()
     users = await get_all_users()
-    sent = 0
-    blocked = 0
+    sent = blocked = 0
     status = await message.answer(f"⏳ Начинаю рассылку для <b>{len(users)}</b> пользователей…", parse_mode="HTML")
     for uid in users:
         try:
@@ -357,7 +365,7 @@ async def admin_broadcast_process(message: types.Message, state: FSMContext):
             await asyncio.sleep(0.05)
         except Exception:
             blocked += 1
-    await status.edit_text(f"✅ <b>Рассылка успешно завершена!</b>\n\n📤 Всего пользователей: <b>{len(users)}</b>\n🟢 Доставлено: <b>{sent}</b>\n🔴 Заблокировали бота / недоступны: <b>{blocked}</b>", parse_mode="HTML")
+    await status.edit_text(f"✅ <b>Рассылка завершена!</b>\n\n📤 Всего пользователей: <b>{len(users)}</b>\n🟢 Доставлено: <b>{sent}</b>\n🔴 Недоступны: <b>{blocked}</b>", parse_mode="HTML")
 
 async def health(request: web.Request):
     return web.Response(text="Anon Bot is Running 24/7!")
@@ -369,7 +377,7 @@ async def start_web_server():
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080")))
     await site.start()
-    print(f"🌐 HTTP-сервер запущен на порту {os.getenv('PORT', '8080')}")
+    print(f"🌐 HTTP-сервер слушает порт {os.getenv('PORT', '8080')}")
     return runner
 
 async def main():
@@ -379,8 +387,9 @@ async def main():
         await dp.start_polling(bot)
     finally:
         await runner.cleanup()
+        if pg_pool:
+            await pg_pool.close()
         await bot.session.close()
 
 if __name__ == "__main__":
     asyncio.run(main())
-</unlimai_attachment_text>
