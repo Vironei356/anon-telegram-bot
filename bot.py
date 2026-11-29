@@ -8,10 +8,7 @@ from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import CommandStart, Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import (
-    ReplyKeyboardMarkup, KeyboardButton,
-    InlineKeyboardMarkup, InlineKeyboardButton
-)
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
@@ -46,13 +43,9 @@ async def init_db():
             async with pg_pool.acquire() as conn:
                 await conn.execute("""
                     CREATE TABLE IF NOT EXISTS anon_users (
-                        user_id BIGINT PRIMARY KEY,
-                        username TEXT,
-                        first_name TEXT,
-                        total_messages INT NOT NULL DEFAULT 0,
-                        today_messages INT NOT NULL DEFAULT 0,
-                        total_clicks INT NOT NULL DEFAULT 0,
-                        today_clicks INT NOT NULL DEFAULT 0,
+                        user_id BIGINT PRIMARY KEY, username TEXT, first_name TEXT,
+                        total_messages INT NOT NULL DEFAULT 0, today_messages INT NOT NULL DEFAULT 0,
+                        total_clicks INT NOT NULL DEFAULT 0, today_clicks INT NOT NULL DEFAULT 0,
                         last_active_date TEXT
                     );
                 """)
@@ -64,13 +57,9 @@ async def init_db():
     with sqlite3.connect(SQLITE_PATH) as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS anon_users (
-                user_id INTEGER PRIMARY KEY,
-                username TEXT,
-                first_name TEXT,
-                total_messages INTEGER NOT NULL DEFAULT 0,
-                today_messages INTEGER NOT NULL DEFAULT 0,
-                total_clicks INTEGER NOT NULL DEFAULT 0,
-                today_clicks INTEGER NOT NULL DEFAULT 0,
+                user_id INTEGER PRIMARY KEY, username TEXT, first_name TEXT,
+                total_messages INTEGER NOT NULL DEFAULT 0, today_messages INTEGER NOT NULL DEFAULT 0,
+                total_clicks INTEGER NOT NULL DEFAULT 0, today_clicks INTEGER NOT NULL DEFAULT 0,
                 last_active_date TEXT
             )
         """)
@@ -83,21 +72,18 @@ async def register_user(user_id: int, username: str, first_name: str):
             await conn.execute("""
                 INSERT INTO anon_users (user_id, username, first_name, last_active_date)
                 VALUES ($1, $2, $3, $4)
-                ON CONFLICT (user_id) DO UPDATE SET username = $2, first_name = $3
+                ON CONFLICT (user_id) DO UPDATE SET username=$2, first_name=$3
             """, user_id, username, first_name, today)
     else:
         with sqlite3.connect(SQLITE_PATH) as conn:
-            conn.execute("""
-                INSERT OR IGNORE INTO anon_users (user_id, username, first_name, last_active_date)
-                VALUES (?, ?, ?, ?)
-            """, (user_id, username, first_name, today))
-            conn.execute("UPDATE anon_users SET username = ?, first_name = ? WHERE user_id = ?", (username, first_name, user_id))
+            conn.execute("INSERT OR IGNORE INTO anon_users (user_id, username, first_name, last_active_date) VALUES (?, ?, ?, ?)", (user_id, username, first_name, today))
+            conn.execute("UPDATE anon_users SET username=?, first_name=? WHERE user_id=?", (username, first_name, user_id))
 
 async def inc_click(user_id: int):
     today = get_today_str()
     if pg_pool:
         async with pg_pool.acquire() as conn:
-            row = await conn.fetchrow("SELECT last_active_date FROM anon_users WHERE user_id = $1", user_id)
+            row = await conn.fetchrow("SELECT last_active_date FROM anon_users WHERE user_id=$1", user_id)
             if row:
                 if row["last_active_date"] != today:
                     await conn.execute("UPDATE anon_users SET today_clicks=1, today_messages=0, total_clicks=total_clicks+1, last_active_date=$2 WHERE user_id=$1", user_id, today)
@@ -135,14 +121,14 @@ async def get_stats(user_id: int):
     today = get_today_str()
     if pg_pool:
         async with pg_pool.acquire() as conn:
-            row = await conn.fetchrow("SELECT total_messages, today_messages, total_clicks, today_clicks, last_active_date FROM anon_users WHERE user_id=$1", user_id)
+            row = await conn.fetchrow("SELECT total_messages,today_messages,total_clicks,today_clicks,last_active_date FROM anon_users WHERE user_id=$1", user_id)
             if not row:
                 return 0, 0, 0, 0
             if row["last_active_date"] != today:
                 return row["total_messages"], 0, row["total_clicks"], 0
             return row["total_messages"], row["today_messages"], row["total_clicks"], row["today_clicks"]
     with sqlite3.connect(SQLITE_PATH) as conn:
-        row = conn.execute("SELECT total_messages, today_messages, total_clicks, today_clicks, last_active_date FROM anon_users WHERE user_id=?", (user_id,)).fetchone()
+        row = conn.execute("SELECT total_messages,today_messages,total_clicks,today_clicks,last_active_date FROM anon_users WHERE user_id=?", (user_id,)).fetchone()
         if not row:
             return 0, 0, 0, 0
         if row[4] != today:
@@ -157,8 +143,7 @@ async def get_global_admin_stats():
             clicks = await conn.fetchval("SELECT COALESCE(SUM(total_clicks),0) FROM anon_users") or 0
             return users, messages, clicks
     with sqlite3.connect(SQLITE_PATH) as conn:
-        row = conn.execute("SELECT COUNT(*), COALESCE(SUM(total_messages),0), COALESCE(SUM(total_clicks),0) FROM anon_users").fetchone()
-        return row
+        return conn.execute("SELECT COUNT(*), COALESCE(SUM(total_messages),0), COALESCE(SUM(total_clicks),0) FROM anon_users").fetchone()
 
 async def get_all_users():
     if pg_pool:
@@ -199,25 +184,29 @@ def cancel_keyboard():
 
 @dp.message(CommandStart())
 async def start_handler(message: types.Message, command: CommandObject, state: FSMContext):
-    await state.clear()
-    uid = message.from_user.id
-    await register_user(uid, message.from_user.username or "", message.from_user.first_name or "Пользователь")
-    me = await bot.get_me()
-    if command.args:
-        arg = command.args.removeprefix("send_")
-        if arg.isdigit():
-            target_id = int(arg)
-            if target_id == uid:
-                await message.answer("🙃 <b>Вы не можете отправить сообщение самому себе!</b>", parse_mode="HTML")
-            else:
-                await inc_click(target_id)
-                await state.update_data(target_id=target_id)
-                await state.set_state(AnonState.waiting_for_message)
-                await message.answer("🤫 <b>Напишите анонимное сообщение:</b>\n\nОтправьте то, что давно хотели сказать. Автор ссылки <b>никогда не узнает</b>, кто вы!\n\n<i>Поддерживаются: текст, фото, голосовые, кружочки, стикеры.</i>", reply_markup=cancel_keyboard(), parse_mode="HTML")
-                return
-    link = f"t.me/{me.username}?start={uid}"
-    text = f"<b>Начни получать анонимные\nсообщения прямо сейчас 🚀</b>\n\n<b>Твоя ссылка 👇</b>\n<blockquote>{link}</blockquote>\n\n<b>Размести эту ссылку ☝️ в описании\nпрофиля ✈️ / 🎵 / 📷, чтобы начать\nполучать анонимные сообщения 💬</b>"
-    await message.answer(text, reply_markup=share_inline_keyboard(me.username, uid), parse_mode="HTML")
+    try:
+        await state.clear()
+        uid = message.from_user.id
+        await register_user(uid, message.from_user.username or "", message.from_user.first_name or "Пользователь")
+        me = await bot.get_me()
+        if command.args:
+            arg = command.args.removeprefix("send_")
+            if arg.isdigit():
+                target_id = int(arg)
+                if target_id == uid:
+                    await message.answer("🙃 <b>Вы не можете отправить сообщение самому себе!</b>", parse_mode="HTML")
+                else:
+                    await inc_click(target_id)
+                    await state.update_data(target_id=target_id)
+                    await state.set_state(AnonState.waiting_for_message)
+                    await message.answer("🤫 <b>Напишите анонимное сообщение:</b>\n\nОтправьте то, что давно хотели сказать. Автор ссылки <b>никогда не узнает</b>, кто вы!\n\n<i>Поддерживаются: текст, фото, голосовые, кружочки, стикеры.</i>", reply_markup=cancel_keyboard(), parse_mode="HTML")
+                    return
+        link = f"t.me/{me.username}?start={uid}"
+        text = f"<b>Начни получать анонимные\nсообщения прямо сейчас 🚀</b>\n\n<b>Твоя ссылка 👇</b>\n<blockquote>{link}</blockquote>\n\n<b>Размести эту ссылку ☝️ в описании\nпрофиля ✈️ / 🎵 / 📷, чтобы начать\nполучать анонимные сообщения 💬</b>"
+        await message.answer(text, reply_markup=share_inline_keyboard(me.username, uid), parse_mode="HTML")
+    except Exception as e:
+        print(f"Ошибка в обработчике /start для {message.from_user.id}: {e}")
+        await message.answer("Не удалось запустить бота. Попробуйте ещё раз позже через /start.")
 
 @dp.message(F.text == "🔗 Моя ссылка")
 async def link_cmd(message: types.Message):
@@ -243,8 +232,9 @@ async def help_cmd(message: types.Message):
 @dp.callback_query(F.data == "cancel_action")
 async def cancel_handler(callback: types.CallbackQuery, state: FSMContext):
     await state.clear()
-    await callback.message.delete()
-    await callback.message.answer("❌ Отправка отменена.", reply_markup=main_keyboard())
+    if callback.message:
+        await callback.message.delete()
+        await callback.message.answer("❌ Отправка отменена.", reply_markup=main_keyboard())
     await callback.answer()
 
 @dp.message(AnonState.waiting_for_message)
@@ -393,3 +383,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+</unlimai_attachment_text>
