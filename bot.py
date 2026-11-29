@@ -3,7 +3,6 @@ import asyncio
 import sqlite3
 from datetime import datetime, timezone
 from urllib.parse import quote
-from html import escape
 from aiohttp import web
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import CommandStart, Command, CommandObject
@@ -106,15 +105,13 @@ async def inc_click(user_id: int):
             if row:
                 if row["last_active_date"] != today:
                     await conn.execute("""
-                        UPDATE anon_users
-                        SET today_clicks = 1, today_messages = 0, total_clicks = total_clicks + 1, last_active_date = $2
-                        WHERE user_id = $1
+                        UPDATE anon_users SET today_clicks = 1, today_messages = 0,
+                        total_clicks = total_clicks + 1, last_active_date = $2 WHERE user_id = $1
                     """, user_id, today)
                 else:
                     await conn.execute("""
-                        UPDATE anon_users
-                        SET today_clicks = today_clicks + 1, total_clicks = total_clicks + 1
-                        WHERE user_id = $1
+                        UPDATE anon_users SET today_clicks = today_clicks + 1,
+                        total_clicks = total_clicks + 1 WHERE user_id = $1
                     """, user_id)
     else:
         with sqlite3.connect(SQLITE_PATH) as conn:
@@ -122,15 +119,13 @@ async def inc_click(user_id: int):
             if row:
                 if row[0] != today:
                     conn.execute("""
-                        UPDATE anon_users
-                        SET today_clicks = 1, today_messages = 0, total_clicks = total_clicks + 1, last_active_date = ?
-                        WHERE user_id = ?
+                        UPDATE anon_users SET today_clicks = 1, today_messages = 0,
+                        total_clicks = total_clicks + 1, last_active_date = ? WHERE user_id = ?
                     """, (today, user_id))
                 else:
                     conn.execute("""
-                        UPDATE anon_users
-                        SET today_clicks = today_clicks + 1, total_clicks = total_clicks + 1
-                        WHERE user_id = ?
+                        UPDATE anon_users SET today_clicks = today_clicks + 1,
+                        total_clicks = total_clicks + 1 WHERE user_id = ?
                     """, (user_id,))
 
 async def inc_message(user_id: int):
@@ -141,15 +136,13 @@ async def inc_message(user_id: int):
             if row:
                 if row["last_active_date"] != today:
                     await conn.execute("""
-                        UPDATE anon_users
-                        SET today_messages = 1, today_clicks = 0, total_messages = total_messages + 1, last_active_date = $2
-                        WHERE user_id = $1
+                        UPDATE anon_users SET today_messages = 1, today_clicks = 0,
+                        total_messages = total_messages + 1, last_active_date = $2 WHERE user_id = $1
                     """, user_id, today)
                 else:
                     await conn.execute("""
-                        UPDATE anon_users
-                        SET today_messages = today_messages + 1, total_messages = total_messages + 1
-                        WHERE user_id = $1
+                        UPDATE anon_users SET today_messages = today_messages + 1,
+                        total_messages = total_messages + 1 WHERE user_id = $1
                     """, user_id)
     else:
         with sqlite3.connect(SQLITE_PATH) as conn:
@@ -157,15 +150,13 @@ async def inc_message(user_id: int):
             if row:
                 if row[0] != today:
                     conn.execute("""
-                        UPDATE anon_users
-                        SET today_messages = 1, today_clicks = 0, total_messages = total_messages + 1, last_active_date = ?
-                        WHERE user_id = ?
+                        UPDATE anon_users SET today_messages = 1, today_clicks = 0,
+                        total_messages = total_messages + 1, last_active_date = ? WHERE user_id = ?
                     """, (today, user_id))
                 else:
                     conn.execute("""
-                        UPDATE anon_users
-                        SET today_messages = today_messages + 1, total_messages = total_messages + 1
-                        WHERE user_id = ?
+                        UPDATE anon_users SET today_messages = today_messages + 1,
+                        total_messages = total_messages + 1 WHERE user_id = ?
                     """, (user_id,))
 
 async def get_stats(user_id: int):
@@ -354,40 +345,30 @@ async def process_anon_message(message: types.Message, state: FSMContext):
     data = await state.get_data()
     target_id = data.get("target_id")
     await state.clear()
-
     reply_markup = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="💬 Ответить анонимно", callback_data=f"reply_{message.from_user.id}")]
     ])
     header = "📩 <b>Вам пришло новое АНОНИМНОЕ сообщение!</b>\n"
-
     try:
         if message.text:
-            safe_text = escape(message.text)
-            notification = header + f"<blockquote>{safe_text}</blockquote>"
-            await bot.send_message(target_id, notification, reply_markup=reply_markup, parse_mode="HTML")
+            await bot.send_message(target_id, header + f"«{message.text}»", reply_markup=reply_markup, parse_mode="HTML")
         elif message.photo:
-            caption = header
-            if message.caption:
-                caption += f"<blockquote>{escape(message.caption)}</blockquote>"
+            caption = header + (f"«{message.caption}»" if message.caption else "")
             await bot.send_photo(target_id, message.photo[-1].file_id, caption=caption, reply_markup=reply_markup, parse_mode="HTML")
         elif message.voice:
-            await bot.send_message(target_id, header + "🎙 <i>(Голосовое сообщение)</i>", reply_markup=reply_markup, parse_mode="HTML")
-            await bot.send_voice(target_id, message.voice.file_id)
+            await bot.send_message(target_id, header + "🎙 <i>(Голосовое сообщение)</i>", parse_mode="HTML")
+            await bot.send_voice(target_id, message.voice.file_id, reply_markup=reply_markup)
         elif message.video_note:
-            await bot.send_message(target_id, header + "📹 <i>(Видеосообщение / Кружочек)</i>", reply_markup=reply_markup, parse_mode="HTML")
-            await bot.send_video_note(target_id, message.video_note.file_id)
+            await bot.send_message(target_id, header + "📹 <i>(Видеосообщение / Кружочек)</i>", parse_mode="HTML")
+            await bot.send_video_note(target_id, message.video_note.file_id, reply_markup=reply_markup)
         elif message.sticker:
-            await bot.send_message(target_id, header + "🎭 <i>(Стикер)</i>", reply_markup=reply_markup, parse_mode="HTML")
-            await bot.send_sticker(target_id, message.sticker.file_id)
+            await bot.send_message(target_id, header + "🎭 <i>(Стикер)</i>", parse_mode="HTML")
+            await bot.send_sticker(target_id, message.sticker.file_id, reply_markup=reply_markup)
         else:
             await message.answer("❌ Этот тип сообщений не поддерживается.")
             return
-
         await inc_message(target_id)
-        await message.answer(
-            "🚀 <b>Сообщение успешно доставлено!</b>\n\nВаша личность надёжно скрыта 🤫",
-            reply_markup=main_keyboard(), parse_mode="HTML"
-        )
+        await message.answer("🚀 <b>Сообщение успешно доставлено!</b>\n\nВаша личность надёжно скрыта 🤫", reply_markup=main_keyboard(), parse_mode="HTML")
     except Exception as e:
         print(f"Ошибка доставки: {e}")
         await message.answer("😔 Не удалось доставить сообщение (пользователь мог заблокировать бота).", reply_markup=main_keyboard())
@@ -398,10 +379,7 @@ async def start_reply(callback: types.CallbackQuery, state: FSMContext):
     sender_id = int(callback.data.removeprefix("reply_"))
     await state.update_data(reply_to_id=sender_id)
     await state.set_state(AnonState.waiting_for_reply)
-    await callback.message.answer(
-        "✍️ <b>Напишите ваш ответ:</b>\n\nОн также придёт человеку абсолютно анонимно!",
-        reply_markup=cancel_keyboard(), parse_mode="HTML"
-    )
+    await callback.message.answer("✍️ <b>Напишите ваш ответ:</b>\n\nОн также придёт человеку абсолютно анонимно!", reply_markup=cancel_keyboard(), parse_mode="HTML")
     await callback.answer()
 
 @dp.message(AnonState.waiting_for_reply)
@@ -413,26 +391,19 @@ async def process_reply_message(message: types.Message, state: FSMContext):
         [InlineKeyboardButton(text="💬 Ответить снова", callback_data=f"reply_{message.from_user.id}")]
     ])
     header = "📬 <b>Вам пришёл анонимный ответ:</b>\n"
-
     try:
         if message.text:
-            notification = header + f"<blockquote>{escape(message.text)}</blockquote>"
-            await bot.send_message(reply_to_id, notification, reply_markup=reply_markup, parse_mode="HTML")
+            await bot.send_message(reply_to_id, header + f"«{message.text}»", reply_markup=reply_markup, parse_mode="HTML")
         elif message.photo:
-            caption = header
-            if message.caption:
-                caption += f"<blockquote>{escape(message.caption)}</blockquote>"
+            caption = header + (f"«{message.caption}»" if message.caption else "")
             await bot.send_photo(reply_to_id, message.photo[-1].file_id, caption=caption, reply_markup=reply_markup, parse_mode="HTML")
         elif message.voice:
-            await bot.send_message(reply_to_id, header + "🎙 <i>(Голосовое сообщение)</i>", reply_markup=reply_markup, parse_mode="HTML")
-            await bot.send_voice(reply_to_id, message.voice.file_id)
+            await bot.send_message(reply_to_id, header + "🎙 <i>(Голосовое сообщение)</i>", parse_mode="HTML")
+            await bot.send_voice(reply_to_id, message.voice.file_id, reply_markup=reply_markup)
         else:
-            notification = header + f"<blockquote>{escape(message.text or 'Ответ отправлен')}</blockquote>"
-            await bot.send_message(reply_to_id, notification, reply_markup=reply_markup, parse_mode="HTML")
-
+            await bot.send_message(reply_to_id, header + f"«{message.text or 'Ответ отправлен'}»", reply_markup=reply_markup, parse_mode="HTML")
         await message.answer("✅ <b>Ваш анонимный ответ отправлен!</b>", reply_markup=main_keyboard(), parse_mode="HTML")
-    except Exception as e:
-        print(f"Ошибка отправки ответа: {e}")
+    except Exception:
         await message.answer("❌ Не удалось отправить ответ.", reply_markup=main_keyboard(), parse_mode="HTML")
 
 # 8. АДМИН-ПАНЕЛЬ + УНИВЕРСАЛЬНАЯ РАССЫЛКА (СТРОГО ДЛЯ ADMIN_ID)
@@ -481,13 +452,7 @@ async def admin_broadcast_start(callback: types.CallbackQuery, state: FSMContext
     cancel_btn = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="❌ Отменить рассылку", callback_data="admin_cancel_broadcast")]
     ])
-    await callback.message.answer(
-        "📢 <b>Режим рассылки</b>\n\n"
-        "Отправьте сообщение, которое нужно разослать всем пользователям бота.\n\n"
-        "<i>Поддерживается: текст с форматированием, фото с подписью или пересланное сообщение!</i>\n"
-        "Для отмены нажмите кнопку ниже или отправьте /cancel",
-        reply_markup=cancel_btn, parse_mode="HTML"
-    )
+    await callback.message.answer("📢 <b>Режим рассылки</b>\n\nОтправьте сообщение, которое нужно разослать всем пользователям бота.\n\n<i>Поддерживается: текст с форматированием, фото с подписью или пересланное сообщение!</i>\nДля отмены нажмите кнопку ниже или отправьте /cancel", reply_markup=cancel_btn, parse_mode="HTML")
     await callback.answer()
 
 @dp.callback_query(F.data == "admin_cancel_broadcast")
@@ -521,27 +486,33 @@ async def admin_broadcast_process(message: types.Message, state: FSMContext):
             await asyncio.sleep(0.05)
         except Exception:
             blocked += 1
-    await status.edit_text(
-        f"✅ <b>Рассылка успешно завершена!</b>\n\n"
-        f"📤 Всего пользователей: <b>{len(users)}</b>\n"
-        f"🟢 Доставлено: <b>{sent}</b>\n"
-        f"🔴 Заблокировали бота / недоступны: <b>{blocked}</b>",
-        parse_mode="HTML"
-    )
+    await status.edit_text(f"✅ <b>Рассылка успешно завершена!</b>\n\n📤 Всего пользователей: <b>{len(users)}</b>\n🟢 Доставлено: <b>{sent}</b>\n🔴 Заблокировали бота / недоступны: <b>{blocked}</b>", parse_mode="HTML")
 
-# 9. ВЕБ-СЕРВЕР 24/7 ДЛЯ RENDER
+# 9. ВЕБ-СЕРВЕР 24/7 ДЛЯ RENDER WEB SERVICE
 async def health(request: web.Request):
     return web.Response(text="Anon Bot is Running 24/7!")
 
-async def main():
-    await init_db()
+async def start_web_server():
+    """Запускает aiohttp health endpoint для Render Web Service."""
     app = web.Application()
     app.router.add_get("/", health)
     runner = web.AppRunner(app)
     await runner.setup()
-    await web.TCPSite(app, "0.0.0.0", int(os.getenv("PORT", "8080"))).start()
-    print("🚀 Анонимный бот успешно запущен!")
-    await dp.start_polling(bot)
+    site = web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080")))
+    await site.start()
+    print(f"🌐 HTTP-сервер запущен на порту {os.getenv('PORT', '8080')}")
+    return runner
+
+async def main():
+    await init_db()
+    # Запускаем HTTP-сервер и polling параллельно в одном event loop.
+    runner = await start_web_server()
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await runner.cleanup()
+        await bot.session.close()
 
 if __name__ == "__main__":
     asyncio.run(main())
+</unlimai_attachment_text>
