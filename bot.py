@@ -203,7 +203,11 @@ async def start_handler(message: types.Message, command: CommandObject, state: F
                     await message.answer("🤫 <b>Напишите анонимное сообщение:</b>\n\nОтправьте то, что давно хотели сказать. Автор ссылки <b>никогда не узнает</b>, кто вы!\n\n<i>Поддерживаются: текст, фото, голосовые, кружочки, стикеры.</i>", reply_markup=cancel_keyboard(), parse_mode="HTML")
                     return
         link = f"t.me/{me.username}?start={uid}"
-        text = f"<b>Начни получать анонимные\nсообщения прямо сейчас 🚀</b>\n\n<b>Твоя ссылка 👇</b>\n<blockquote>{link}</blockquote>\n\n<b>Размести эту ссылку ☝️ в описании\nпрофиля ✈️ / 🎵 / 📷, чтобы начать\nполучать анонимные сообщения 💬</b>"
+        text = (
+            f"<b>Начни получать анонимные\nсообщения прямо сейчас 🚀</b>\n\n"
+            f"<b>Твоя ссылка 👇</b>\n<blockquote>{link}</blockquote>\n\n"
+            f"<b>Размести эту ссылку ☝️ в описании\nпрофиля ✈️ / 🎵 / 📷, чтобы начать\nполучать анонимные сообщения 💬</b>"
+        )
         await message.answer(text, reply_markup=main_keyboard(), parse_mode="HTML")
     except Exception as e:
         print(f"Ошибка в обработчике /start для {message.from_user.id}: {e}")
